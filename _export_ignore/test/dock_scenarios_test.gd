@@ -42,6 +42,8 @@ static func run_tests() -> Dictionary:
 	DirAccess.remove_absolute(DockManager.get_layout_file_path(_plugin))
 	
 	await _test_placing()
+	if not DockManager.uses_engine_docks():
+		await _test_waits_for_node_refs()
 	await _test_popup()
 	await _test_reload()
 	await _test_release_hook()
@@ -174,6 +176,20 @@ static func _test_placing() -> void:
 	_check("reattaches to default", dock_manager.get_current_slot() == LEFT_UR)
 	await _free_dock(dock_manager)
 	_check("frees", not is_instance_valid(dock_manager))
+
+## A host plugin that never touched EditorNodeRef: placement has to wait for its registry.
+static func _test_waits_for_node_refs() -> void:
+	var refs = EditorNodeRef.get_instance()
+	refs.populated = false
+	var dock_manager = DockManager.new(_plugin, FixtureControl.new(), RIGHT_UL, null, false)
+	dock_manager.add_to_tree()
+	await _frames(3)
+	var held = dock_manager.plugin_control.get_parent() == null
+	refs.populated = true
+	_check("holds placement until refs populate", held)
+	await _frames(6)
+	_check("places once refs populate", dock_manager.get_current_slot() == RIGHT_UL)
+	await _free_dock(dock_manager)
 
 static func _test_popup() -> void:
 	var dock_manager = await _new_dock(LEFT_BL, true)

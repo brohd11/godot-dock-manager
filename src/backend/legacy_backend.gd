@@ -80,6 +80,13 @@ func prepare():
 	if is_instance_valid(main_screen_handler) and not plugin_has_main:
 		printerr("Dock Manager has MainScreenHandler, but plugin doesn't handle main screen.")
 
+## Placement reads EditorNodeRef's registry, which fills a few frames after the singleton exists.
+## Returns without suspending once it's populated, so callers only wait the first time.
+func wait_until_ready():
+	var refs = EditorNodeRef.get_instance() # creates it if the host plugin never did
+	while not refs.populated:
+		await dm.plugin.get_tree().process_frame
+
 ## Only the main screen is restored by hand here, the engine places everything else.
 func get_startup_slot(saved_slot:int) -> int:
 	if saved_slot == DockManager.DOCK_SLOT_MAIN_SCREEN:

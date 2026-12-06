@@ -54,6 +54,10 @@ func can_float() -> bool:
 func prepare():
 	pass
 
+## Nothing here reads EditorNodeRef, so there's nothing to wait for.
+func wait_until_ready():
+	pass
+
 ## Saved slots are the fallback for docks the editor layout doesn't know, it overrides them otherwise.
 func get_startup_slot(saved_slot:int) -> int:
 	return saved_slot

@@ -194,7 +194,10 @@ func post_init():
 	
 	if dock_layout_data != null:
 		window_always_on_top = dock_layout_data.get(Keys.ALWAYS_ON_TOP, true)
-	
+
+	# After the id reservation above, which has to stay synchronous.
+	await _backend.wait_until_ready()
+
 	if dock_target != DOCK_SLOT_NONE:
 		await dock_instance(_backend.get_startup_slot(dock_target))
 	else:
