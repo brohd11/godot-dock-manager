@@ -26,6 +26,12 @@ const WORKING_FILE_DIR = "user://addons/dock_manager"
 const SET_DOCK_DATA = "set_dock_data"
 const GET_DOCK_DATA = "get_dock_data"
 const GET_DOCK_NAME = "get_dock_name"
+## Called with a Release reason on every node in the control's subtree that defines it, parent first,
+## before the dock frees, reloads or moves it. The tree is still intact, unlike _exit_tree or predelete,
+## so nodes can take back anything they parked in the dock's window.
+const RELEASE_METHOD = &"_dock_manager_release"
+
+enum Release {FREE, RELOAD, MOVE}
 
 # Engine DockSlot values. EditorDock lacks some of these before 4.8, which would be a parse error.
 const DOCK_SLOT_NONE = -1
@@ -240,6 +246,7 @@ func show_in_editor():
 
 
 func clean_up():
+	_notify_release(Release.FREE)
 	save_layout_data()
 	await _remove_control_from_parent()
 	_backend.clean_up()
@@ -252,7 +259,8 @@ func reload_control():
 	
 	var is_scene = plugin_control.scene_file_path != ""
 	var control_path = get_scene_or_script(plugin_control)
-	
+
+	_notify_release(Release.RELOAD)
 	await _backend.release_for_reload()
 	
 	if is_scene:
@@ -396,15 +404,22 @@ func _toggle_always_on_top():
 
 ## DOCK_SLOT_NONE docks back to the default location, undock_instance is what floats.
 func dock_instance(target_dock:int):
+	_notify_release(Release.MOVE)
 	if target_dock == DOCK_SLOT_NONE:
 		target_dock = default_dock if default_dock != DOCK_SLOT_NONE else DOCK_SLOT_BOTTOM
 	await _backend.place(_backend.normalize_slot(target_dock, default_dock))
 	dock_changed.emit(self)
 
 func undock_instance():
+	_notify_release(Release.MOVE)
 	var window = await _backend.make_floating()
 	dock_changed.emit(self)
 	return window
+
+## Skipped outside the tree: startup placement, and a control already detached on the way out.
+func _notify_release(reason:Release):
+	if is_instance_valid(plugin_control) and plugin_control.is_inside_tree():
+		plugin_control.propagate_call(RELEASE_METHOD, [reason], true)
 
 func remove_control_from_parent():
 	_remove_control_from_parent()

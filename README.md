@@ -67,6 +67,8 @@ Set `allow_scene_reload` to offer Reload. Freeable docks offer Free Instance. A 
 
 On 4.8 the tab's own Close button frees a freeable dock. Closing a floating window sends it back to its last slot, or frees it if it was created floating and is freeable.
 
+Before it frees, reloads or moves a control, the manager calls `_dock_manager_release(reason)` on every node in the control's subtree that has it, with a `DockManager.Release` value (`FREE`, `RELOAD`, `MOVE`). The tree is still intact then, so a node can take back anything it parked in the dock's window. By `_exit_tree` the window may already be going away.
+
 ## Saved data
 
 Implement `get_dock_data() -> Dictionary` and `set_dock_data(data)` on your control to keep state between sessions. `get_dock_name()` sets the title for that control.

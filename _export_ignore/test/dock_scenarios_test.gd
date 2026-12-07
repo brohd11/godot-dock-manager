@@ -8,6 +8,7 @@ const FixturePlugin = preload("res://addons/_lib/dock_manager/_export_ignore/tes
 const FIXTURE_CONTROL_PATH = "res://addons/_lib/dock_manager/_export_ignore/test/fixtures/fixture_control.gd"
 const FixtureControl = preload(FIXTURE_CONTROL_PATH)
 const FixtureBare = preload("res://addons/_lib/dock_manager/_export_ignore/test/fixtures/fixture_bare_control.gd")
+const FixtureProbe = preload("res://addons/_lib/dock_manager/_export_ignore/test/fixtures/fixture_release_probe.gd")
 const EngineBackend = preload("res://addons/_lib/dock_manager/src/backend/engine_backend.gd")
 
 const LEFT_BL = EditorPlugin.DOCK_SLOT_LEFT_BL
@@ -43,6 +44,7 @@ static func run_tests() -> Dictionary:
 	await _test_placing()
 	await _test_popup()
 	await _test_reload()
+	await _test_release_hook()
 	await _test_our_float()
 	await _test_no_dock_button()
 	await _test_migration()
@@ -223,6 +225,37 @@ static func _test_reload() -> void:
 	_check("reload restores data", int(reloaded.data.n) == 7)
 	_check("reload rebinds", reloaded.dock_manager == dock_manager and dock_manager.dock_button == reloaded.dock_button)
 	await _free_dock(dock_manager)
+
+## Nested so it proves the call reaches the whole subtree, not just the control.
+static func _test_release_hook() -> void:
+	var calls = []
+	var control = FixtureControl.new()
+	var probe = FixtureProbe.new()
+	probe.calls = calls
+	var holder = Control.new()
+	holder.add_child(probe)
+	control.add_child(holder)
+	var dock_manager = DockManager.new(_plugin, control, LEFT_UR, null, false)
+	await dock_manager.add_to_tree()
+	await _frames(6)
+	_check("release not called on startup", calls.is_empty())
+	
+	await dock_manager.dock_instance(RIGHT_BL)
+	await _frames()
+	_check("release MOVE reaches nested nodes", calls.size() == 1 and calls[0].reason == DockManager.Release.MOVE)
+	
+	calls.clear()
+	await dock_manager.reload_control()
+	await _frames(8)
+	_check("release RELOAD while in tree", calls.size() == 1 and calls[0].reason == DockManager.Release.RELOAD and calls[0].in_tree)
+	
+	# The reloaded control is a fresh FixtureControl without the probe, so give it one again.
+	var new_probe = FixtureProbe.new()
+	new_probe.calls = calls
+	dock_manager.plugin_control.add_child(new_probe)
+	calls.clear()
+	await _free_dock(dock_manager)
+	_check("release FREE while in tree", calls.size() == 1 and calls[0].reason == DockManager.Release.FREE and calls[0].in_tree)
 
 static func _test_our_float() -> void:
 	if _minor() >= 8 and not EditorInterface.is_multi_window_enabled():
