@@ -310,6 +310,11 @@ func save_layout_data():
 	var file_path = get_scene_or_script(plugin_control)
 	scene_data[Keys.SCENE_PATH] = file_path
 	scene_data[Keys.SCENE_UID] = UFile.path_to_uid(file_path)
+	var rel_path = _get_plugin_rel_path(plugin, file_path)
+	if rel_path != "":
+		scene_data[Keys.SCENE_REL_PATH] = rel_path
+	else:
+		scene_data.erase(Keys.SCENE_REL_PATH)
 	if slot != null:
 		scene_data[Keys.SLOT] = slot
 	scene_data.erase(Keys.CURRENT_DOCK)
@@ -475,6 +480,34 @@ func get_docked_name():
 static func get_scene_or_script(control):
 	return UObject.get_object_file_path(control)
 
+## The folder of the plugin's script: saved scenes under it also keep a path relative to it.
+static func _get_plugin_dir(_plugin:EditorPlugin) -> String:
+	return _plugin.get_script().resource_path.get_base_dir()
+
+## path relative to the plugin's folder, or "" when it lies outside it.
+static func _get_plugin_rel_path(_plugin:EditorPlugin, path:String) -> String:
+	var plugin_dir = _get_plugin_dir(_plugin) + "/"
+	if path.begins_with(plugin_dir):
+		return path.trim_prefix(plugin_dir)
+	return ""
+
+## The scene to load for a saved dock: its uid, then its path, then its path relative to the plugin's folder.
+## The relative path finds the scene when the plugin runs from another copy of the same files, e.g. a library
+## vendored by several plugins, whose saving copy has been removed.
+static func _resolve_saved_scene(_plugin:EditorPlugin, data:Dictionary) -> String:
+	var uid:String = data.get(Keys.SCENE_UID, "")
+	if uid != "" and FileAccess.file_exists(uid):
+		return UFile.uid_to_path(uid)
+	var path:String = data.get(Keys.SCENE_PATH, "")
+	if path != "" and FileAccess.file_exists(path):
+		return path
+	var rel_path:String = data.get(Keys.SCENE_REL_PATH, "")
+	if rel_path != "":
+		var rel_resolved = _get_plugin_dir(_plugin).path_join(rel_path)
+		if FileAccess.file_exists(rel_resolved):
+			return rel_resolved
+	return ""
+
 static func _plugin_has_main_screen(_plugin:EditorPlugin):
 	return _plugin.has_method("_has_main_screen")
 
@@ -510,14 +543,10 @@ class InstanceManager:
 			if saved_slot == null:
 				saved_slot = DOCK_SLOT_BOTTOM
 			
-			var path = data.get(Keys.SCENE_UID, "")
-			if not FileAccess.file_exists(path):
-				path = data.get(Keys.SCENE_PATH, "")
-				if not FileAccess.file_exists(path):
-					printerr("Dock Manager - File doesn't exist: %s, %s" % [path, DockManager.get_layout_file_path(_plugin)])
-					continue
-			else:
-				path = UFile.uid_to_path(path)
+			var path = DockManager._resolve_saved_scene(_plugin, data)
+			if path == "":
+				printerr("Dock Manager - File doesn't exist: %s, %s" % [data.get(Keys.SCENE_PATH, ""), DockManager.get_layout_file_path(_plugin)])
+				continue
 			
 			var scn = load(path)
 			if scn is GDScript:
@@ -590,6 +619,9 @@ class InstanceManager:
 			var path = data.get(Keys.SCENE_PATH)
 			if path == scene_path:
 				return id_int
+			var rel_path = data.get(Keys.SCENE_REL_PATH, "")
+			if rel_path != "" and rel_path == DockManager._get_plugin_rel_path(_plugin, scene_path):
+				return id_int # same scene, from another copy of the plugin's files
 		return -1
 	
 	func on_plugin_make_visible(visible:bool):
@@ -630,6 +662,7 @@ class Keys:
 	const ALLOW_RELOAD = "allow_reload"
 	const SCENE_PATH = "scene_path"
 	const SCENE_UID = "scene_uid"
+	const SCENE_REL_PATH = "scene_rel_path"
 	const SLOT = "slot"
 	const CURRENT_DOCK = "current_dock" # pre 0.7, offset old codes
 	const CURRENT_DOCK_INDEX = "current_dock_index"
